@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SNAP Spending Strategy Dashboard (Advanced 2025+)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    body {font-family:'Poppins',sans-serif;background:linear-gradient(120deg,#1a2a6c,#b21f1f,#fdbb2d);margin:0;padding:0;color:#fff;}
+    .container{max-width:1150px;margin:40px auto;background:rgba(255,255,255,0.1);backdrop-filter:blur(15px);border-radius:20px;box-shadow:0 8px 30px rgba(0,0,0,0.3);padding:40px;}
+    h1{text-align:center;margin-bottom:20px;font-size:2.3rem;}
+    .form-section{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;}
+    label{font-weight:600;display:block;margin-bottom:6px;}
+    input,select{width:100%;padding:10px;border:none;border-radius:8px;font-size:1rem;background:rgba(255,255,255,0.9);color:#333;}
+    button{margin-top:25px;padding:12px 25px;border:none;border-radius:25px;background:linear-gradient(45deg,#fdbb2d,#b21f1f);color:#fff;font-weight:700;cursor:pointer;}
+    table{width:100%;border-collapse:collapse;margin-top:20px;color:#fff;}
+    th,td{border:1px solid rgba(255,255,255,0.3);padding:10px;text-align:center;}
+    th{background:rgba(253,187,45,0.4);}
+    footer{text-align:center;margin-top:30px;color:rgba(255,255,255,0.8);font-size:0.9rem;}
+  </style>
+</head>
+<body>
+  <div class="container" id="pdfContent">
+    <h1>SNAP Spending Strategy Dashboard (Advanced 2025+)</h1>
+
+    <div class="form-section">
+      <div><label>Family Type</label><select id="familyType"><option>Single Parent</option><option>Two Parent</option><option>Grandparent Household</option><option>Elderly Couple</option></select></div>
+      <div><label>Household Size</label><input type="number" id="householdSize" placeholder="1-8+"/></div>
+      <div><label>Number of Children</label><input type="number" id="childrenCount" placeholder="0-8" oninput="updateChildAgeInputs()"/></div>
+      <div id="childrenAgeInputsContainer"></div>
+      <div><label>Monthly Income ($)</label><input type="number" id="income"/></div>
+      <div><label>Assets / Resources ($)</label><input type="number" id="assets"/></div>
+      <div><label>Housing Cost ($)</label><input type="number" id="housingCost"/></div>
+      <div><label>Medical Expenses ($)</label><input type="number" id="medicalExpenses"/></div>
+      <div><label>Childcare Costs ($)</label><input type="number" id="childcareCosts"/></div>
+      <div><label>Other Non-food Expenses ($)</label><input type="number" id="otherNonFoodExpenses"/></div>
+      <div><label>Deductions ($)</label><input type="number" id="deductions"/></div>
+      <div><label>Food Access Multiplier</label><input type="number" id="foodAccessMultiplier" value="1" step="0.01"/></div>
+      <div><label>Future Inflation (%)</label><input type="number" id="futureInflation" value="0"/></div>
+      <div><label>Next Quarter Benefit Change (%)</label><input type="number" id="nextQuarterBenefitChange" value="0"/></div>
+      <div><label>SNAP Benefit Amount ($)</label><input type="number" id="benefit"/></div>
+    </div>
+
+    <div style="text-align:center">
+      <button onclick="generateStrategy()">Generate Strategy</button>
+      <button onclick="exportPDF()">Export to PDF</button>
+    </div>
+
+    <div id="resultBox" style="display:none">
+      <h2>Results</h2>
+      <p id="summary"></p>
+      <table><thead><tr><th>Category</th><th>Percentage</th><th>Recommended Spend ($)</th></tr></thead><tbody id="strategyTable"></tbody></table>
+    </div>
+
+    <footer>© 2025 SNAP Strategy Tool | Enhanced with advanced economic, housing, and nutrition metrics</footer>
+  </div>
+
+  <script>
+    const FPL_2025 = {1:15650,2:21150,3:26650,4:32150,5:37650,6:43150,7:48650,8:54150,extra:5500};
+    const MAX_ASSETS = 3000;
+    const benchmarkPerPerson = 350; // example benchmark per person food budget
+    const categoryInflation = {grains:1.03,produce:1.04,protein:1.05,dairy:1.02,misc:1.03};
+
+    function updateChildAgeInputs(){const c=document.getElementById('childrenAgeInputsContainer');c.innerHTML='';const n=parseInt(document.getElementById('childrenCount').value)||0;for(let i=1;i<=n;i++){const l=document.createElement('label');l.textContent=`Child ${i} Age Group:`;const s=document.createElement('select');s.id=`childAge_${i}`;['0–5','6–12','13–17'].forEach(a=>{const o=document.createElement('option');o.textContent=a;s.appendChild(o);});c.appendChild(l);c.appendChild(s);}}
+
+    function generateStrategy(){
+      const income=parseFloat(document.getElementById('income').value)||0;
+      const benefit=parseFloat(document.getElementById('benefit').value)||0;
+      const assets=parseFloat(document.getElementById('assets').value)||0;
+      const size=parseInt(document.getElementById('householdSize').value)||1;
+      const housing=parseFloat(document.getElementById('housingCost').value)||0;
+      const medical=parseFloat(document.getElementById('medicalExpenses').value)||0;
+      const childcare=parseFloat(document.getElementById('childcareCosts').value)||0;
+      const other=parseFloat(document.getElementById('otherNonFoodExpenses').value)||0;
+      const deductions=parseFloat(document.getElementById('deductions').value)||0;
+      const famType=document.getElementById('familyType').value;
+      const foodAccess=parseFloat(document.getElementById('foodAccessMultiplier').value)||1;
+      const inflFuture=1+(parseFloat(document.getElementById('futureInflation').value)||0)/100;
+      const benefitChange=1+(parseFloat(document.getElementById('nextQuarterBenefitChange').value)||0)/100;
+
+      const base=FPL_2025[size]||FPL_2025[8]+(size-8)*FPL_2025.extra;
+      const grossThresh=base*1.3;
+      const eligible=income<=grossThresh&&assets<=MAX_ASSETS;
+
+      const standardDeduction=177;const earnedIncomeDeduction=income*0.2;const shelterDeduction=housing*0.5;
+      const netIncome=income - standardDeduction - earnedIncomeDeduction - childcare - shelterDeduction - medical - deductions;
+      const disposableForFood=Math.max(0,netIncome - housing - other);
+      const adjBenefit=benefit*benefitChange;
+
+      let total=disposableForFood+adjBenefit;
+
+      let nutritionMultiplier=1;const childrenCount=parseInt(document.getElementById('childrenCount').value)||0;
+      for(let i=1;i<=childrenCount;i++){const ag=document.getElementById(`childAge_${i}`)?.value;if(ag==='0–5')nutritionMultiplier+=0.1;if(ag==='6–12')nutritionMultiplier+=0.2;if(ag==='13–17')nutritionMultiplier+=0.3;}
+
+      total*=nutritionMultiplier*inflFuture;
+
+      const data=[
+        {category:'Grains & Starches',percent:25,infl:categoryInflation.grains},
+        {category:'Fruits & Vegetables',percent:20,infl:categoryInflation.produce},
+        {category:'Proteins',percent:30,infl:categoryInflation.protein},
+        {category:'Dairy & Calcium',percent:10,infl:categoryInflation.dairy},
+        {category:'Misc Essentials',percent:15,infl:categoryInflation.misc}
+      ];
+
+      const table=document.getElementById('strategyTable');table.innerHTML='';let requiredBudget=0;
+      data.forEach(item=>{const effectiveInfl=item.infl*foodAccess;const spend=((item.percent/100)*total*effectiveInfl).toFixed(2);requiredBudget+=parseFloat(spend);table.innerHTML+=`<tr><td>${item.category}</td><td>${item.percent}%</td><td>$${spend}</td></tr>`;});
+
+      const minFoodBudget=benchmarkPerPerson*size;
+      const perPersonBenefit=(adjBenefit/size).toFixed(2);
+      const coverageRatio=((total/requiredBudget)*100).toFixed(1);
+      const housingBurdenRatio=((housing/income)*100).toFixed(1);
+      const foodRisk=(requiredBudget<minFoodBudget)?'High risk of shortfall':'Adequate coverage';
+      const foodInsecurityRiskEstimate=(coverageRatio<80)?'High':'Moderate';
+
+      const summary=`<b>Family Type:</b> ${famType}<br>
+      <b>Eligible:</b> ${eligible?'✅ SNAP Eligible':'❌ Not Eligible'} (130% FPL: $${grossThresh.toFixed(2)})<br>
+      <b>Net Income:</b> $${netIncome.toFixed(2)} | <b>Disposable for Food:</b> $${disposableForFood.toFixed(2)}<br>
+      <b>Adjusted Total (Benefit & Inflation):</b> $${total.toFixed(2)} | <b>Per Person Benefit:</b> $${perPersonBenefit}<br>
+      <b>Coverage Ratio:</b> ${coverageRatio}% | <b>Housing Burden:</b> ${housingBurdenRatio}%<br>
+      <b>Food Budget Benchmark:</b> $${minFoodBudget} | <b>Status:</b> ${foodRisk}<br>
+      <b>Food Insecurity Risk:</b> ${foodInsecurityRiskEstimate}`;
+
+      document.getElementById('summary').innerHTML=summary;
+      document.getElementById('resultBox').style.display='block';
+    }
+
+    function exportPDF(){const content=document.getElementById('pdfContent');const opt={margin:0.5,filename:`SNAP_Strategy_Report_${new Date().toISOString().slice(0,10)}.pdf`,image:{type:'jpeg',quality:0.98},html2canvas:{scale:2},jsPDF:{unit:'in',format:'a4',orientation:'portrait'}};html2pdf().set(opt).from(content).save();}
+  </script>
+</body>
+</html>
